@@ -1,0 +1,257 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Bundesliga-Abstiegstracker</title>
+<style>
+@font-face{font-family:Barlow;font-weight:400;font-display:swap;src:url(assets/Barlow-Regular.woff2) format("woff2")}
+@font-face{font-family:Barlow;font-weight:600;font-display:swap;src:url(assets/Barlow-SemiBold.woff2) format("woff2")}
+@font-face{font-family:"Barlow Condensed";font-weight:700;font-display:swap;src:url(assets/BarlowCondensed-Bold.woff2) format("woff2")}
+:root{color-scheme:light;--bg:#f6f7f9;--card:#fff;--ink:#141a2e;--muted:#5a6270;--safe:#23845a;--play:#e8a317;--down:#9aa1ad;--club:#d10214;--line:#e3e6eb;--safe-ink:#17663f;--play-ink:#8a5d00;--down-ink:#5a6270}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 Barlow,system-ui,sans-serif;border-top:6px solid var(--club)}
+main{max-width:760px;margin:auto;padding:32px 16px}
+h1,h2{font-family:"Barlow Condensed",Impact,sans-serif;line-height:1.15}
+h1{font-size:2.4rem;margin:0 0 16px}
+h2{font-size:1.45rem;margin:40px 0 12px}
+#pick{display:flex;align-items:center;gap:10px}
+select{font:600 1rem Barlow,sans-serif;padding:10px 12px;max-width:100%;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:8px}
+.badge{display:inline-flex;align-items:center;justify-content:center;flex:none;width:34px;height:34px;border-radius:50%;background:var(--ink);color:#fff;font:700 .85rem/1 "Barlow Condensed",Impact,sans-serif;letter-spacing:.03em}
+img.badge{background:none;object-fit:contain;border-radius:0}
+#stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:24px 0;font-size:.9rem}
+#stats div,#chart{background:var(--card);border:1px solid var(--line);border-radius:10px}
+#stats div{padding:14px}
+#stats b{display:block;font:700 2.1rem/1.2 "Barlow Condensed",Impact,sans-serif}
+#games{display:flex;gap:8px}
+#games button{width:38px;height:38px;border:0;border-radius:8px;color:#fff;font:700 1.1rem "Barlow Condensed",Impact,sans-serif;cursor:pointer}
+#games .S{background:#23845a}#games .U{background:#6b7280}#games .N{background:#d10214}
+#games button:hover,#games button:focus-visible{outline:3px solid var(--ink);outline-offset:1px}
+#squares{display:flex;flex-wrap:wrap;gap:4px}
+#squares i{width:16px;height:16px;border-radius:3px}
+.gerettet{background:var(--safe)}.relegation{background:var(--play)}.abgestiegen{background:var(--down)}
+.key{display:flex;flex-wrap:wrap;gap:4px 16px;margin:10px 0 0;font-size:.85rem;color:var(--muted)}
+.key i{display:inline-block;width:11px;height:11px;border-radius:3px;margin-right:5px}
+#chart{position:relative;height:380px;padding:12px}
+.note{font-size:.85rem;color:var(--muted);margin:8px 0 0}
+.group{background:var(--card);border:1px solid var(--line);border-radius:10px;border-top-width:5px;padding:12px 16px;margin-bottom:12px}
+.group h3{margin:0 0 4px;font:700 1.25rem "Barlow Condensed",Impact,sans-serif}
+.group p{margin:0 0 8px;font-size:.85rem;color:var(--muted)}
+.group.safe{border-top-color:var(--safe)}.group.danger{border-top-color:var(--play)}.group.rel{border-top-color:var(--down)}
+.group button{display:flex;align-items:center;gap:10px;width:100%;padding:6px 0;background:none;border:0;border-top:1px solid var(--line);font:inherit;color:inherit;text-align:left;cursor:pointer}
+.group button:hover{background:var(--bg)}
+.group button span{margin-left:auto;text-align:right;color:var(--muted);font-size:.85rem}
+.group .badge{width:28px;height:28px;font-size:.7rem}
+nav{display:flex;flex-wrap:wrap;gap:4px 20px;margin:0 0 24px;padding-bottom:12px;border-bottom:1px solid var(--line);font-weight:600}
+nav a{text-decoration:none;padding:4px 0}
+nav a:hover,nav a[aria-current]{border-bottom:3px solid var(--club)}
+nav a.spende,nav a.spende:hover{background:var(--club);color:#fff;border:0;border-radius:8px;padding:4px 14px}
+footer{margin-top:40px;border-top:1px solid var(--line);font-size:.85rem}
+a{color:inherit}
+</style>
+</head>
+<body>
+<main>
+<nav aria-label="Hauptmenü"><a href="index.html" aria-current="page">Tracker</a><a href="hhttps://x.com/bythrace" target="_blank" rel="noopener noreferrer">Folge mir auf X</a><a class="spende" href="https://ko-fi.com/bythrace" target="_blank" rel="noopener noreferrer">♥ Unterstützen</a></nav>
+<h1>Bundesliga-Abstiegstracker</h1>
+<label id="pick"><span id="icon"></span><select id="team" aria-label="Verein"></select></label>
+<div id="stats"></div>
+<h2 id="headline" aria-live="polite">Lade Daten …</h2>
+<p id="detail"></p>
+<div id="chart"><canvas></canvas></div>
+<p class="note">Die Flächen zeigen den Durchschnitt aller Teams der Saisons <span class="range"></span> nach gleich vielen Spielen: Wer darüber liegt, wurde im Schnitt gerettet, wer darunter liegt, stieg im Schnitt ab.</p>
+<h2>Vergleichsteams mit gleichem Stand</h2>
+<div id="squares"></div>
+<p class="key"><span><i class="gerettet"></i>drin geblieben</span><span><i class="relegation"></i>Relegation</span><span><i class="abgestiegen"></i>direkt abgestiegen</span></p>
+<h2>Letzte 5 Spiele</h2>
+<div id="games"></div>
+<p class="note" id="game" aria-live="polite"></p>
+<h2>Wo die Liga steht</h2>
+<p class="note" style="margin:0 0 12px">Alle Vereine im Vergleich mit dem historischen Schnitt nach jeweils gleich vielen Spielen. Die Prozentzahl zeigt, wie viele Teams mit genau diesem Stand später direkt abgestiegen sind. Ein Klick wählt den Verein aus.</p>
+<div id="league"></div>
+<footer>
+<p>Vergleich: Bundesliga <span class="range"></span>. Historische Daten: <a href="https://github.com/openfootball/football.json">openfootball</a> und <a href="https://github.com/footballcsv/deutschland">footballcsv</a> (beide CC0). Aktuelle Saison: <a href="https://www.openligadb.de/">OpenLigaDB</a> (<a href="https://opendatacommons.org/licenses/odbl/1-0/">ODbL</a>). Schrift: Barlow (SIL Open Font License), Diagramme: Chart.js (MIT). Inoffizielles Fanprojekt, nicht mit der DFL oder den Vereinen verbunden. <span id="updated"></span></p>
+<p><a href="quellen.html">Quellen</a> · <a href="about.html">About &amp; Kontakt</a> · <a href="impressum.html">Impressum</a> · <a href="datenschutz.html">Datenschutz</a></p>
+</footer>
+</main>
+<script src="assets/chart.umd.js"></script>
+<script>
+// Auf true setzen, um die Vereinslogos von OpenLigaDB zu laden (Marken der Vereine, Rechte klären!)
+const SHOW_LOGOS = true;
+
+const $ = id => document.getElementById(id);
+const color = v => getComputedStyle(document.documentElement).getPropertyValue('--' + v).trim();
+const load = f => fetch(f, {cache: 'no-store'}).then(r => { if (!r.ok) throw new Error(f); return r.json(); });
+let history, current, chart, AVG;
+
+const average = rows => Array.from({length: 34}, (_, i) =>
+  rows.reduce((sum, r) => sum + r.points[i], 0) / rows.length);
+const fmt = v => v.toLocaleString('de-DE', {minimumFractionDigits: 1, maximumFractionDigits: 1});
+
+function badge(name) {
+  const info = current.info?.[name] ?? {};
+  const text = document.createElement('span');
+  text.className = 'badge';
+  text.textContent = info.short && info.short.length <= 4 ? info.short.toUpperCase()
+    : name.replace(/[^A-Za-zÄÖÜäöü]/g, '').slice(0, 3).toUpperCase();
+  if (!SHOW_LOGOS || !info.icon) return text;
+  // Logo direkt anzeigen; lädt es nicht, erscheint stattdessen das Kürzel
+  const img = new Image();
+  img.className = 'badge';
+  img.alt = name;
+  img.onerror = () => img.replaceWith(text);
+  img.src = info.icon;
+  return img;
+}
+
+function zoneOf(p, n) {
+  return p >= AVG.saved[n - 1] ? 'safe' : p <= AVG.rel[n - 1] ? 'rel' : 'danger';
+}
+
+// Zeichnet die drei Zonen samt Beschriftung hinter die Linien
+const zones = {
+  id: 'zones',
+  beforeDatasetsDraw(c, args, opts) {
+    const {ctx, scales: {x, y}} = c, top = Array(34).fill(y.max), zero = Array(34).fill(y.min);
+    const band = (upper, lower, fill) => {
+      ctx.beginPath();
+      upper.forEach((v, i) => ctx[i ? 'lineTo' : 'moveTo'](x.getPixelForValue(i), y.getPixelForValue(v)));
+      for (let i = 33; i >= 0; i--) ctx.lineTo(x.getPixelForValue(i), y.getPixelForValue(lower[i]));
+      ctx.closePath(); ctx.fillStyle = fill; ctx.fill();
+    };
+    band(top, opts.saved, color('safe') + '26');
+    band(opts.saved, opts.rel, color('play') + '4d');
+    band(opts.rel, zero, color('down') + '73');
+    ctx.save();
+    ctx.font = '700 15px "Barlow Condensed", sans-serif';
+    ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+    const label = (text, a, b, ink) => {
+      ctx.fillStyle = color(ink);
+      ctx.fillText(text, x.getPixelForValue(33), y.getPixelForValue((a + b) / 2));
+    };
+    label('SICHERE ZONE', y.max, opts.saved[28], 'safe-ink');
+    label('GEFAHRENZONE', opts.saved[28], opts.rel[28], 'play-ink');
+    label('ABSTIEGSZONE', opts.rel[28], 0, 'down-ink');
+    ctx.restore();
+  }
+};
+
+function show(name) {
+  const points = current.teams[name];
+  const n = points.length, p = points[n - 1];
+  const saved = AVG.saved[n - 1], relegated = AVG.rel[n - 1];
+  $('icon').replaceChildren(badge(name));
+  $('stats').replaceChildren(...[
+    [p, 'Punkte'],
+    [`${n} von 34`, 'Spiele gespielt'],
+    [(p / n).toLocaleString('de-DE', {minimumFractionDigits: 2, maximumFractionDigits: 2}), 'Punkte pro Spiel']
+  ].map(([value, label]) => {
+    const el = document.createElement('div'), b = document.createElement('b');
+    b.textContent = value;
+    el.append(b, label);
+    return el;
+  }));
+  const hint = 'S = Sieg, U = Unentschieden, N = Niederlage. Für das Ergebnis darüberfahren oder antippen.';
+  $('game').textContent = hint;
+  $('games').replaceChildren(...(current.games?.[name] ?? []).slice(-5).map(g => {
+    const key = g.own > g.other ? 'S' : g.own < g.other ? 'N' : 'U';
+    const result = {S: 'Sieg', U: 'Unentschieden', N: 'Niederlage'}[key];
+    const text = `${result} ${g.own}:${g.other} ${g.home ? 'zu Hause gegen' : 'auswärts bei'} ${g.opponent}`;
+    const btn = document.createElement('button');
+    btn.type = 'button'; btn.className = key; btn.textContent = key;
+    btn.title = text; btn.setAttribute('aria-label', text);
+    btn.onmouseenter = btn.onfocus = btn.onclick = () => $('game').textContent = text;
+    btn.onmouseleave = btn.onblur = () => $('game').textContent = hint;
+    return btn;
+  }));
+  const same = history.filter(r => r.points[n - 1] === p);
+  const order = ['gerettet', 'relegation', 'abgestiegen'];
+  same.sort((a, b) => order.indexOf(a.outcome) - order.indexOf(b.outcome));
+  const count = o => same.filter(r => r.outcome === o).length;
+  const gap = avg => `${fmt(Math.abs(p - avg))} Punkte ${p >= avg ? 'über' : 'unter'}`;
+  const where = {safe: 'Über dem Schnitt der Geretteten', rel: 'Unter dem Schnitt der Absteiger', danger: 'Zwischen Absteigern und Geretteten'}[zoneOf(p, n)];
+  $('headline').textContent = same.length
+    ? `Von ${same.length} Teams mit ${p} Punkten nach ${n} Spielen: ${count('abgestiegen')} direkt abgestiegen, ${count('relegation')} in der Relegation, ${count('gerettet')} drin geblieben`
+    : `Noch kein Team hatte ${p} Punkte nach ${n} Spielen`;
+  $('detail').textContent = `${name}: ${where}. ${gap(saved)} dem Schnitt der Geretteten (${fmt(saved)}) und ${gap(relegated)} dem Schnitt der Absteiger (${fmt(relegated)}).`;
+  $('squares').replaceChildren(...same.map(r => {
+    const el = document.createElement('i');
+    el.className = r.outcome;
+    el.title = `${r.team} ${r.season}: Platz ${r.rank}, ${r.outcome}`;
+    return el;
+  }));
+
+  Chart.defaults.color = color('ink');
+  Chart.defaults.borderColor = color('line');
+  Chart.defaults.font.family = 'Barlow, system-ui, sans-serif';
+  chart?.destroy();
+  const line = (label, data, c, extra) => ({label, data, borderColor: color(c), backgroundColor: color(c), pointRadius: 0, ...extra});
+  chart = new Chart(document.querySelector('canvas'), {
+    type: 'line',
+    plugins: [zones],
+    data: {
+      labels: Array.from({length: 34}, (_, i) => i + 1),
+      datasets: [
+        line('Schnitt Gerettete', AVG.saved, 'safe-ink', {borderDash: [5, 4], borderWidth: 1.5}),
+        line('Schnitt Absteiger', AVG.rel, 'down-ink', {borderDash: [5, 4], borderWidth: 1.5}),
+        line(name, points, 'club', {borderWidth: 4})
+      ]
+    },
+    options: {
+      maintainAspectRatio: false,
+      interaction: {mode: 'index', intersect: false},
+      scales: {y: {min: 0, suggestedMax: 92, title: {display: true, text: 'Punkte'}}, x: {title: {display: true, text: 'Spiele'}}},
+      plugins: {zones: AVG, legend: {display: false}}
+    }
+  });
+}
+
+function league() {
+  const groups = {safe: [], danger: [], rel: []};
+  for (const [name, pts] of Object.entries(current.teams)) {
+    const n = pts.length, p = pts[n - 1];
+    groups[zoneOf(p, n)].push({name, n, p});
+  }
+  const defs = [
+    ['safe', 'Historisch sicher', 'Mehr Punkte als der Schnitt der Geretteten'],
+    ['danger', 'Historisch in Gefahr', 'Zwischen den Schnitten von Absteigern und Geretteten'],
+    ['rel', 'Historisch in der Abstiegszone', 'Noch nicht abgestiegen: höchstens so viele Punkte wie spätere Absteiger im Schnitt zu diesem Zeitpunkt']
+  ];
+  $('league').replaceChildren(...defs.map(([key, title, sub]) => {
+    const box = document.createElement('div'), h = document.createElement('h3'), s = document.createElement('p');
+    box.className = `group ${key}`;
+    h.textContent = `${title} (${groups[key].length})`; s.textContent = sub;
+    box.append(h, s);
+    groups[key].sort((a, b) => b.p / b.n - a.p / a.n).forEach(t => {
+      const btn = document.createElement('button'), info = document.createElement('span');
+      btn.type = 'button';
+      const same = history.filter(r => r.points[t.n - 1] === t.p);
+      const share = same.length ? ` · ${Math.round(100 * same.filter(r => r.outcome === 'abgestiegen').length / same.length)} % stiegen ab` : '';
+      info.textContent = `${t.p} Punkte nach ${t.n} Spielen${share}`;
+      btn.append(badge(t.name), t.name, info);
+      btn.onclick = () => { $('team').value = t.name; show(t.name); window.scrollTo({top: 0, behavior: 'smooth'}); };
+      box.append(btn);
+    });
+    return box;
+  }));
+}
+
+Promise.all([load('history.json'), load('current.json')]).then(([h, c]) => {
+  history = h; current = c;
+  const years = [...new Set(h.map(r => r.season))].sort();
+  const range = `${years[0]} bis ${years.at(-1)} (${years.length} Spielzeiten)`;
+  document.querySelectorAll('.range').forEach(el => el.textContent = range);
+  AVG = {saved: average(h.filter(r => r.outcome === 'gerettet')), rel: average(h.filter(r => r.outcome === 'abgestiegen'))};
+  const names = Object.keys(c.teams).sort((a, b) => a.localeCompare(b, 'de'));
+  $('team').append(...names.map(n => new Option(n)));
+  $('team').onchange = e => show(e.target.value);
+  $('updated').textContent = 'Daten zuletzt abgerufen: ' + new Date(c.updated).toLocaleString('de-DE', {dateStyle: 'long', timeStyle: 'short'}) + ' Uhr';
+  show(names[0]);
+  league();
+}).catch(() => {
+  $('headline').textContent = 'Daten konnten nicht geladen werden';
+  $('detail').textContent = 'Lege history.json, current.json und den Ordner assets neben diese Datei und starte im Ordner: python -m http.server';
+});
+</script>
+</body>
+</html>
