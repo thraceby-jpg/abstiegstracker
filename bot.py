@@ -1,0 +1,194 @@
+"""X-Bot für @TrackerAbstieg. Ohne BOT_LIVE=true werden Texte nur angezeigt."""
+import json, os, re
+from datetime import datetime, timezone
+
+SITE = "https://abstiegstracker.de/"
+STATE = "bot_state.json"
+LIVE = os.environ.get("BOT_LIVE") == "true"
+
+
+def load(path, default=None):
+    if default is not None and not os.path.exists(path):
+        return default
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)
+
+
+history = load("history.json")
+current = load("current.json")
+TEAMS = current["teams"]
+
+
+def slug(name):
+    name = name.lower()
+    for a, b in (("ä", "ae"), ("ö", "oe"), ("ü", "ue"), ("ß", "ss")):
+        name = name.replace(a, b)
+    return re.sub(r"[^a-z0-9]+", "-", name).strip("-")
+
+
+def risk(name):
+    """Wie auf der Website: Anteil ähnlicher Teams (±1 Punkt) auf Platz 16-18."""
+    n, p = len(TEAMS[name]), TEAMS[name][-1]
+    similar = [r for r in history if abs(r["points"][n - 1] - p) <= 1]
+    if not similar:
+        return 0
+    return round(100 * sum(r["outcome"] != "gerettet" for r in similar) / len(similar))
+
+
+def weight(text):
+    """Zeichenzählung wie bei X: Link = 23, Emojis = 2."""
+    text = re.sub(r"https://\S+", "x" * 23, text)
+    return sum(2 if ord(c) > 0x2100 else 1 for c in text)
+
+
+def post_text(head, lines, link=SITE):
+    lines = list(lines)
+    while True:
+        text = "\n".join([head, *lines, link])
+        if weight(text) <= 280 or not lines:
+            return text
+        lines.pop()
+
+
+def ranking():
+    return sorted(TEAMS, key=lambda t: (-risk(t), TEAMS[t][-1]))
+
+
+def matchday():
+    """Höchster Spieltag, den mindestens 16 Teams absolviert haben (1 Nachholspiel ok)."""
+    for n in range(34, 0, -1):
+        if sum(len(p) >= n for p in TEAMS.values()) >= 16:
+            return n
+    return 0
+
+
+def report():
+    lines = []
+    for name in ranking()[:4]:
+        r = risk(name)
+        icon = "🔴" if r >= 55 else "🟠" if r >= 30 else "🟡"
+        lines.append(f"{icon} {name}: {TEAMS[name][-1]} Pkt, Risiko {r}%")
+    return post_text(f"Abstiegscheck nach Spieltag {matchday()}", lines)
+
+
+def specials():
+    """Liste aus (Schlüssel, Text) für außergewöhnliche Entwicklungen."""
+    out = []
+    for name, games in current.get("games", {}).items():
+        n, link = len(games), SITE + "#" + slug(name)
+        losses = winless = 0
+        for g in reversed(games):
+            if g["own"] >= g["other"]:
+                break
+            losses += 1
+        for g in reversed(games):
+            if g["own"] > g["other"]:
+                break
+            winless += 1
+        last = games[-1] if games else None
+        if losses >= 5:
+            out.append((f"losses:{name}:{n}", f"{losses} Niederlagen in Folge für {name}."))
+        elif winless >= 8:
+            out.append((f"winless:{name}:{n}", f"{name} wartet seit {winless} Spielen auf einen Sieg."))
+        elif last and last["other"] - last["own"] >= 5:
+            out.append((f"heavy:{name}:{n}", f"{name} verliert {last['own']}:{last['other']} gegen {last['opponent']}."))
+        else:
+            continue
+        key, head = out[-1]
+        out[-1] = (key, post_text("🚨 " + head, [f"Historisches Abstiegsrisiko: {risk(name)}%"], link))
+    return out
+
+
+def facts():
+    """Liste aus (Schlüssel, Text), passend zum aktuellen Spieltag zuerst."""
+    out = []
+    day = max(matchday(), 1)
+    for n in sorted(range(5, 34), key=lambda n: abs(n - day)):
+        stayed = min((r for r in history if r["outcome"] == "gerettet"), key=lambda r: r["points"][n - 1])
+        fell = max((r for r in history if r["outcome"] == "abgestiegen"), key=lambda r: r["points"][n - 1])
+        out.append((f"escape:{stayed['team']}:{stayed['season']}", post_text("Fun Fact 📊", [
+            f"Nur {stayed['points'][n-1]} Punkte nach {n} Spielen und trotzdem drin geblieben: {stayed['team']} {stayed['season']}."])))
+        out.append((f"fall:{fell['team']}:{fell['season']}", post_text("Fun Fact 📊", [
+            f"{fell['points'][n-1]} Punkte nach {n} Spielen und trotzdem abgestiegen: {fell['team']} {fell['season']}."])))
+    # Ein Rückblick je Saison: Wie viele Punkte reichten für Platz 15?
+    for r in sorted((r for r in history if r["rank"] == 15), key=lambda r: r["season"], reverse=True):
+        out.append((f"line:{r['season']}", post_text("Fun Fact 📊", [
+            f"Saison {r['season']}: {r['team']} wurde mit {r['points'][-1]} Punkten 15. und blieb drin."])))
+    return out
+
+
+def focus(name):
+    games = current.get("games", {}).get(name, [])
+    form = "".join("✅" if g["own"] > g["other"] else "❌" if g["own"] < g["other"] else "➖" for g in games[-5:])
+    n, p = len(TEAMS[name]), TEAMS[name][-1]
+    return post_text(f"Team-Fokus: {name} 🔍", [
+        f"{p} Punkte aus {n} Spielen",
+        f"Tore {sum(g['own'] for g in games)}:{sum(g['other'] for g in games)}",
+        f"Form: {form}",
+        f"Historisches Abstiegsrisiko: {risk(name)}%",
+    ], SITE + "#" + slug(name))
+
+
+def send(text):
+    from requests_oauthlib import OAuth1Session
+    env = os.environ
+    x = OAuth1Session(env["X_API_KEY"], env["X_API_SECRET"],
+                      env["X_ACCESS_TOKEN"], env["X_ACCESS_SECRET"])
+    r = x.post("https://api.x.com/2/tweets", json={"text": text}, timeout=30)
+    if r.status_code != 201:
+        raise SystemExit(f"X-Fehler {r.status_code}: {r.text}")
+
+
+def pick(state, now):
+    """Höchstens ein Beitrag pro Lauf. Gibt Text zurück und merkt ihn im Status."""
+    day, today = matchday(), now.date().isoformat()
+    if day > state["report"]:
+        state["report"] = day
+        return report()
+    if state.get("special_day") != today:
+        for key, text in specials():
+            if key not in state["done"]:
+                state["done"].append(key)
+                state["special_day"] = today
+                return text
+    if now.hour < 9:
+        return None
+    year, week, weekday = now.isocalendar()
+    slot = f"slot:{year}-{week}-{weekday}"
+    if slot in state["done"]:
+        return None
+    if weekday in (2, 5):                      # Dienstag und Freitag: Fun Fact
+        for key, text in facts():
+            if key not in state["done"]:
+                state["done"] += [key, slot]
+                return text
+    if weekday == 4 and week % 2 == 0:         # jeden zweiten Donnerstag
+        order = ranking()
+        name = order[state["focus"] % len(order)]
+        state["focus"] += 1
+        state["done"].append(slot)
+        return focus(name)
+    return None
+
+
+def fresh_state():
+    # Beim Start nichts Altes nachposten
+    return {"season": current["season"], "report": matchday(), "focus": 0,
+            "done": [key for key, _ in specials()]}
+
+
+if __name__ == "__main__":
+    if not LIVE:
+        samples = [report(), facts()[0][1], focus(ranking()[0])] + [t for _, t in specials()[:2]]
+        for text in samples:
+            print(f"--- TEST ({weight(text)} Zeichen) ---\n{text}\n")
+        raise SystemExit(0)
+    state = load(STATE, {})
+    if state.get("season") != current["season"]:
+        state = fresh_state()
+    text = pick(state, datetime.now(timezone.utc))
+    if text:
+        send(text)          # Status erst nach erfolgreichem Senden speichern
+        print(text)
+    with open(STATE, "w", encoding="utf-8") as f:
+        json.dump(state, f, ensure_ascii=False)
