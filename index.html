@@ -15,6 +15,8 @@ main{max-width:760px;margin:auto;padding:32px 16px}
 h1,h2{font-family:"Barlow Condensed",Impact,sans-serif;line-height:1.15}
 h1{font-size:2.4rem;margin:0 0 16px}
 h2{font-size:1.45rem;margin:40px 0 12px}
+#share{font:600 1rem Barlow,sans-serif;padding:10px 16px;background:var(--ink);color:#fff;border:0;border-radius:8px;cursor:pointer}
+#bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
 #pick{display:flex;align-items:center;gap:10px}
 select{font:600 1rem Barlow,sans-serif;padding:10px 12px;max-width:100%;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:8px}
 .badge{display:inline-flex;align-items:center;justify-content:center;flex:none;width:34px;height:34px;border-radius:50%;background:var(--ink);color:#fff;font:700 .85rem/1 "Barlow Condensed",Impact,sans-serif;letter-spacing:.03em}
@@ -63,7 +65,7 @@ a{color:inherit}
 <main>
 <nav aria-label="Hauptmenü"><a href="index.html" aria-current="page">Tracker</a><a href="https://x.com/bythrace" target="_blank" rel="noopener noreferrer">Folge mir auf X</a><a class="spende" href="https://ko-fi.com/bythrace" target="_blank" rel="noopener noreferrer">♥ Unterstützen</a></nav>
 <h1>Bundesliga-Abstiegstracker</h1>
-<label id="pick"><span id="icon"></span><select id="team" aria-label="Verein"></select></label>
+<div id="bar"><label id="pick"><span id="icon"></span><select id="team" aria-label="Verein"></select></label><button type="button" id="share">Teilen</button><span class="note" id="shared" aria-live="polite"></span></div>
 <div id="stats"></div>
 <h2 id="headline" aria-live="polite">Lade Daten …</h2>
 <p id="detail"></p>
@@ -111,6 +113,38 @@ function badge(name) {
   img.onerror = () => img.replaceWith(text);
   img.src = info.icon;
   return img;
+}
+
+const slug = name => name.toLowerCase()
+  .replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss')
+  .replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+
+// Verein zum Link finden: voller Name (#sv-werder-bremen) oder eindeutiges Wort (#bremen)
+function fromHash(names) {
+  const h = location.hash.slice(1).toLowerCase();
+  const hits = names.filter(n => slug(n).split('-').includes(h));
+  return names.find(n => slug(n) === h) ?? (hits.length === 1 ? hits[0] : undefined);
+}
+
+// Auswahl übernehmen und in die Adresszeile schreiben ("history" sind hier die Daten)
+function choose(name) {
+  $('team').value = name;
+  window.history.replaceState(null, '', '#' + slug(name));
+  $('shared').textContent = '';
+  show(name);
+}
+
+async function share() {
+  const name = $('team').value, pts = current.teams[name], n = pts.length;
+  const url = location.origin + location.pathname + '#' + slug(name);
+  const text = `${name}: ${pts[n - 1]} Punkte nach ${n} Spielen. So steht der Verein im historischen Vergleich:`;
+  try {
+    if (navigator.share) return await navigator.share({title: 'Abstiegstracker', text, url});
+    await navigator.clipboard.writeText(url);
+    $('shared').textContent = 'Link kopiert';
+  } catch (e) {
+    if (e.name !== 'AbortError') $('shared').textContent = url;
+  }
 }
 
 function zoneOf(p, n) {
@@ -238,7 +272,7 @@ function league() {
       const share = same.length ? ` · ${Math.round(100 * same.filter(r => r.outcome === 'abgestiegen').length / same.length)} % stiegen ab` : '';
       info.textContent = `${t.p} Punkte nach ${t.n} Spielen${share}`;
       btn.append(badge(t.name), t.name, info);
-      btn.onclick = () => { $('team').value = t.name; show(t.name); window.scrollTo({top: 0, behavior: 'smooth'}); };
+      btn.onclick = () => { choose(t.name); window.scrollTo({top: 0, behavior: 'smooth'}); };
       box.append(btn);
     });
     return box;
@@ -253,9 +287,13 @@ Promise.all([load('history.json'), load('current.json')]).then(([h, c]) => {
   AVG = {saved: average(h.filter(r => r.outcome === 'gerettet')), rel: average(h.filter(r => r.outcome === 'abgestiegen'))};
   const names = Object.keys(c.teams).sort((a, b) => a.localeCompare(b, 'de'));
   $('team').append(...names.map(n => new Option(n)));
-  $('team').onchange = e => show(e.target.value);
+  $('team').onchange = e => choose(e.target.value);
+  $('share').onclick = share;
+  window.onhashchange = () => { const t = fromHash(names); if (t) choose(t); };
   $('updated').textContent = 'Daten zuletzt abgerufen: ' + new Date(c.updated).toLocaleString('de-DE', {dateStyle: 'long', timeStyle: 'short'}) + ' Uhr';
-  show(names[0]);
+  const start = fromHash(names) ?? names[0];
+  $('team').value = start;
+  show(start);
   league();
 }).catch(() => {
   $('headline').textContent = 'Daten konnten nicht geladen werden';
