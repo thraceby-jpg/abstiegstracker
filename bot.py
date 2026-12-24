@@ -129,12 +129,40 @@ def focus(name):
     ], SITE + "#" + slug(name))
 
 
-def send(text):
-    from requests_oauthlib import OAuth1Session
+TOKEN_FILE = "x_token.enc"   # verschlüsselter Refresh Token (X tauscht ihn jedes Mal aus)
+
+
+def access_token():
+    import base64, hashlib, requests
+    from cryptography.fernet import Fernet, InvalidToken
     env = os.environ
-    x = OAuth1Session(env["X_API_KEY"], env["X_API_SECRET"],
-                      env["X_ACCESS_TOKEN"], env["X_ACCESS_SECRET"])
-    r = x.post("https://api.x.com/2/tweets", json={"text": text}, timeout=30)
+    box = Fernet(base64.urlsafe_b64encode(hashlib.sha256(env["TOKEN_KEY"].encode()).digest()))
+    candidates = []
+    if os.path.exists(TOKEN_FILE):
+        try:
+            with open(TOKEN_FILE, "rb") as f:
+                candidates.append(box.decrypt(f.read()).decode())
+        except InvalidToken:
+            print("Gespeicherter Token nicht lesbar (TOKEN_KEY geändert?)")
+    candidates.append(env["X_REFRESH_TOKEN"])   # Startwert bzw. neu erzeugter Token
+    for token in candidates:
+        r = requests.post("https://api.x.com/2/oauth2/token",
+                          auth=(env["X_CLIENT_ID"], env["X_CLIENT_SECRET"]),
+                          data={"grant_type": "refresh_token", "refresh_token": token},
+                          timeout=30)
+        if r.status_code == 200:
+            data = r.json()
+            with open(TOKEN_FILE, "wb") as f:   # sofort sichern
+                f.write(box.encrypt(data["refresh_token"].encode()))
+            return data["access_token"]
+        print("Token-Erneuerung abgelehnt:", r.status_code, r.json().get("error_description", ""))
+    raise SystemExit("Keine Anmeldung möglich. Neuen Refresh Token erzeugen und als Secret speichern.")
+
+
+def send(text):
+    import requests
+    r = requests.post("https://api.x.com/2/tweets", json={"text": text},
+                      headers={"Authorization": f"Bearer {access_token()}"}, timeout=30)
     if r.status_code != 201:
         raise SystemExit(f"X-Fehler {r.status_code}: {r.text}")
 
