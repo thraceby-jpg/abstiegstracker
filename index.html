@@ -48,6 +48,23 @@ nav{display:flex;flex-wrap:wrap;gap:4px 20px;margin:0 0 24px;padding-bottom:12px
 nav a{text-decoration:none;padding:4px 0}
 nav a:hover,nav a[aria-current]{border-bottom:3px solid var(--club)}
 nav a.spende,nav a.spende:hover{background:var(--club);color:#fff;border:0;border-radius:8px;padding:4px 14px}
+#risk{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin:0 0 24px}
+#risk strong{font:700 1.5rem "Barlow Condensed",Impact,sans-serif}
+.meter{position:relative;height:14px;border-radius:7px;margin:12px 0;background:linear-gradient(90deg,#23845a,#e8a317 50%,#d10214)}
+.meter i{position:absolute;top:-5px;width:8px;height:24px;margin-left:-4px;border-radius:4px;background:var(--ink);border:2px solid #fff;transition:left .5s}
+.wrap{overflow-x:auto;background:var(--card);border:1px solid var(--line);border-radius:10px}
+table{width:100%;border-collapse:collapse;font-size:.92rem;font-variant-numeric:tabular-nums}
+th,td{padding:8px 6px;text-align:right;border-bottom:1px solid var(--line);white-space:nowrap}
+th:nth-child(2),td:nth-child(2){text-align:left;width:100%;white-space:normal}
+tbody tr{cursor:pointer}tbody tr:hover{background:var(--bg)}
+tr.sel{box-shadow:inset 0 0 0 2px var(--club)}
+td:first-child{border-left:4px solid transparent}
+tr.z16 td:first-child{border-left-color:var(--play)}tr.z17 td:first-child{border-left-color:var(--club)}
+td button{display:flex;align-items:center;gap:8px;background:none;border:0;padding:0;font:600 1em Barlow,sans-serif;color:inherit;text-align:left;cursor:pointer}
+td .badge{width:24px;height:24px;font-size:.65rem}
+.mini{display:inline-block;width:44px;height:7px;border-radius:4px;background:var(--line);overflow:hidden;vertical-align:middle}
+.mini b{display:block;height:100%}
+@media (max-width:600px){.wide{display:none}.mini{width:26px}th,td{padding:8px 4px}}
 footer{margin-top:40px;border-top:1px solid var(--line);font-size:.85rem}
 a{color:inherit}
 </style>
@@ -63,10 +80,11 @@ a{color:inherit}
 </head>
 <body>
 <main>
-<nav aria-label="Hauptmenü"><a href="index.html" aria-current="page">Tracker</a><a href="https://x.com/bythrace" target="_blank" rel="noopener noreferrer">Folge mir auf X</a><a class="spende" href="https://ko-fi.com/bythrace" target="_blank" rel="noopener noreferrer">♥ Unterstützen</a></nav>
+<nav aria-label="Hauptmenü"><a href="index.html" aria-current="page">Tracker</a><a href="https://x.com/TrackerAbstieg" target="_blank" rel="noopener noreferrer">Folge mir auf X</a><a class="spende" href="https://ko-fi.com/bythrace" target="_blank" rel="noopener noreferrer">♥ Unterstützen</a></nav>
 <h1>Bundesliga-Abstiegstracker</h1>
 <div id="bar"><label id="pick"><span id="icon"></span><select id="team" aria-label="Verein"></select></label><button type="button" id="share">Teilen</button><span class="note" id="shared" aria-live="polite"></span></div>
 <div id="stats"></div>
+<section id="risk" aria-live="polite"></section>
 <h2 id="headline" aria-live="polite">Lade Daten …</h2>
 <p id="detail"></p>
 <div id="chart"><canvas></canvas></div>
@@ -77,6 +95,11 @@ a{color:inherit}
 <h2>Letzte 5 Spiele</h2>
 <div id="games"></div>
 <p class="note" id="game" aria-live="polite"></p>
+<h2>Aktuelle Tabelle</h2>
+<div class="wrap"><table>
+<thead><tr><th>#</th><th>Verein</th><th>Sp</th><th class="wide">S</th><th class="wide">U</th><th class="wide">N</th><th class="wide">Tore</th><th>Diff</th><th>Pkt</th><th>Risiko</th></tr></thead>
+<tbody id="table"></tbody></table></div>
+<p class="note">Aus den Ergebnissen berechnet (ohne mögliche Punktabzüge). Gelber Rand: Relegationsplatz, roter Rand: Abstiegsplätze.</p>
 <h2>Wo die Liga steht</h2>
 <p class="note" style="margin:0 0 12px">Alle Vereine im Vergleich mit dem historischen Schnitt nach jeweils gleich vielen Spielen. Die Prozentzahl zeigt, wie viele Teams mit genau diesem Stand später direkt abgestiegen sind. Ein Klick wählt den Verein aus.</p>
 <div id="league"></div>
@@ -179,11 +202,66 @@ const zones = {
   }
 };
 
+// Anteil der Teams mit ähnlichem Stand (±1 Punkt), die auf Platz 16 bis 18 landeten
+function risk(p, n) {
+  const similar = history.filter(r => Math.abs(r.points[n - 1] - p) <= 1);
+  if (!similar.length) return null;
+  return {pct: Math.round(100 * similar.filter(r => r.outcome !== 'gerettet').length / similar.length), count: similar.length};
+}
+const level = pct => pct < 10 ? ['Entspannt', '#23845a'] : pct < 30 ? ['Aufpassen', '#e8a317']
+  : pct < 55 ? ['Gefährlich', '#e0641a'] : ['Alarmstufe Rot', '#d10214'];
+
+function meter(p, n) {
+  const r = risk(p, n), box = $('risk');
+  box.hidden = !r;
+  if (!r) return;
+  box.innerHTML = '<strong></strong><div class="meter"><i></i></div><div class="note"></div>';
+  box.querySelector('strong').textContent = `Gefahrenbarometer: ${level(r.pct)[0]} (${r.pct}\u00a0%)`;
+  box.querySelector('i').style.left = `${r.pct}%`;
+  box.querySelector('.note').textContent = `${r.pct} % von ${r.count} Teams mit ähnlichem Stand (±1 Punkt nach ${n} Spielen) landeten auf Platz 16 bis 18. Rückblick, keine Prognose.`;
+}
+
+function table() {
+  const rows = Object.entries(current.teams).map(([name, pts]) => {
+    const g = current.games?.[name] ?? [];
+    const t = {name, n: pts.length, p: pts[pts.length - 1], w: 0, d: 0, l: 0, gf: 0, ga: 0};
+    for (const m of g) {
+      t.gf += m.own; t.ga += m.other;
+      t[m.own > m.other ? 'w' : m.own < m.other ? 'l' : 'd']++;
+    }
+    return t;
+  }).sort((a, b) => b.p - a.p || (b.gf - b.ga) - (a.gf - a.ga) || b.gf - a.gf || a.name.localeCompare(b.name, 'de'));
+  $('table').replaceChildren(...rows.map((t, i) => {
+    const tr = document.createElement('tr');
+    tr.dataset.team = t.name;
+    tr.className = i === 15 ? 'z16' : i > 15 ? 'z17' : '';
+    const cell = (v, cls = '') => { const td = document.createElement('td'); td.className = cls; td.append(v); tr.append(td); return td; };
+    const btn = document.createElement('button');
+    btn.type = 'button'; btn.append(badge(t.name), t.name);
+    const diff = t.gf - t.ga;
+    cell(i + 1); cell(btn); cell(t.n); cell(t.w, 'wide'); cell(t.d, 'wide'); cell(t.l, 'wide');
+    cell(`${t.gf}:${t.ga}`, 'wide'); cell(diff > 0 ? `+${diff}` : diff); cell(t.p);
+    const r = risk(t.p, t.n), bar = document.createElement('span');
+    bar.className = 'mini';
+    if (r) {
+      const fill = document.createElement('b');
+      fill.style.cssText = `width:${Math.max(r.pct, 4)}%;background:${level(r.pct)[1]}`;
+      bar.append(fill); bar.title = `${level(r.pct)[0]}: ${r.pct} %`;
+      bar.setAttribute('role', 'img'); bar.setAttribute('aria-label', bar.title);
+    }
+    cell(bar);
+    tr.onclick = () => { choose(t.name); window.scrollTo({top: 0, behavior: 'smooth'}); };
+    return tr;
+  }));
+}
+
 function show(name) {
   const points = current.teams[name];
   const n = points.length, p = points[n - 1];
   const saved = AVG.saved[n - 1], relegated = AVG.rel[n - 1];
   $('icon').replaceChildren(badge(name));
+  meter(p, n);
+  document.querySelectorAll('#table tr').forEach(tr => tr.classList.toggle('sel', tr.dataset.team === name));
   $('stats').replaceChildren(...[
     [p, 'Punkte'],
     [`${n} von 34`, 'Spiele gespielt'],
@@ -293,6 +371,7 @@ Promise.all([load('history.json'), load('current.json')]).then(([h, c]) => {
   $('updated').textContent = 'Daten zuletzt abgerufen: ' + new Date(c.updated).toLocaleString('de-DE', {dateStyle: 'long', timeStyle: 'short'}) + ' Uhr';
   const start = fromHash(names) ?? names[0];
   $('team').value = start;
+  table();
   show(start);
   league();
 }).catch(() => {
