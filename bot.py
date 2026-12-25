@@ -205,18 +205,71 @@ def fresh_state():
             "done": [key for key, _ in specials()]}
 
 
+BUDGET = 40.0                          # US-Dollar je Kalenderjahr
+COST_LINK, COST_PLAIN = 0.20, 0.015
+
+
+def fillers():
+    """Beiträge ohne Link (günstig). Keine Web-Adresse in den Text schreiben!"""
+    out, day = [], matchday()
+    if day:
+        order = ranking()
+        out.append((f"ask:{day}", "Wer steigt am Ende direkt ab? 🤔\nAktuell mit dem höchsten historischen Risiko: "
+                    f"{order[0]} und {order[1]}.\nDein Tipp?"))
+        stayed = [r["points"][day - 1] for r in history if r["outcome"] == "gerettet"]
+        fell = [r["points"][day - 1] for r in history if r["outcome"] == "abgestiegen"]
+        out.append((f"avg:{day}", f"Nach {day} Spielen hatten spätere Absteiger im Schnitt "
+                    f"{sum(fell)/len(fell):.1f} Punkte, Gerettete {sum(stayed)/len(stayed):.1f}.".replace(".", ",", 2)))
+        for name in order:
+            n, p = len(TEAMS[name]), TEAMS[name][-1]
+            out.append((f"club:{name}:{n}", f"{name}: {p} Punkte aus {n} Spielen.\n"
+                        f"Historisches Abstiegsrisiko: {risk(name)}%.\nWas traut ihr dem Verein noch zu?"))
+    for season_name in sorted({r["season"] for r in history}, reverse=True):
+        down = [r["team"] for r in sorted(history, key=lambda r: r["rank"])
+                if r["season"] == season_name and r["outcome"] == "abgestiegen"]
+        out.append((f"down:{season_name}", f"Rückblick {season_name}: Direkt abgestiegen sind "
+                    f"{', '.join(down)}.\nWer erinnert sich noch?"))
+    return out
+
+
+def next_post(state, now):
+    """Reguläre Beiträge zuerst; nach 2 Tagen Pause ein Beitrag ohne Link."""
+    text = pick(state, now)
+    if text is None and now.hour >= 9:
+        last = state.get("last_post")
+        if last is None or (now.date() - datetime.fromisoformat(last).date()).days >= 2:
+            for key, filler in fillers():
+                if key not in state["done"] and weight(filler) <= 280:
+                    state["done"].append(key)
+                    return filler
+    return text
+
+
+def within_budget(state, text, now):
+    spent = state.setdefault("spent", {})
+    year = str(now.year)
+    total = spent.get(year, 0) + (COST_LINK if "https://" in text else COST_PLAIN)
+    if total > BUDGET:
+        return False
+    spent[year] = round(total, 3)
+    return True
+
+
 if __name__ == "__main__":
     if not LIVE:
         samples = [report(), facts()[0][1], focus(ranking()[0])] + [t for _, t in specials()[:2]]
+        samples += [t for _, t in fillers()[:3]]
         for text in samples:
             print(f"--- TEST ({weight(text)} Zeichen) ---\n{text}\n")
         raise SystemExit(0)
     state = load(STATE, {})
     if state.get("season") != current["season"]:
         state = fresh_state()
-    text = pick(state, datetime.now(timezone.utc))
-    if text:
+    now = datetime.now(timezone.utc)
+    text = next_post(state, now)
+    if text and within_budget(state, text, now):
         send(text)          # Status erst nach erfolgreichem Senden speichern
+        state["last_post"] = now.date().isoformat()
         print(text)
     with open(STATE, "w", encoding="utf-8") as f:
         json.dump(state, f, ensure_ascii=False)
