@@ -34,4 +34,4 @@ jobs:
           git config user.name "x-bot"
           git config user.email "actions@users.noreply.github.com"
           for f in bot_state.json x_token.enc; do if [ -f "$f" ]; then git add "$f"; fi; done
-          git diff --cached --quiet || (git commit -m "Bot-Status" && git pull --rebase && git push)
+          git diff --cached --quiet || (git commit -m "Bot-Status" && git pull --rebase --autostash && git push)
